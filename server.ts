@@ -209,6 +209,12 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
       message: 'Modèle Gemini introuvable (404).',
     };
   }
+  if (upper.includes('503') || upper.includes('UNAVAILABLE') || upper.includes('HIGH DEMAND')) {
+    return {
+      status: 503,
+      message: 'Service Gemini temporairement très sollicité (503). Réessaie dans quelques secondes.',
+    };
+  }
 
   return { status: 500, message: raw };
 }
@@ -360,7 +366,8 @@ async function startServer() {
             throw err;
           }
           if (i < attempts.length - 1) {
-            await sleep(300);
+            const msgUpper = err instanceof Error ? err.message.toUpperCase() : '';
+            await sleep(msgUpper.includes('503') ? 700 : 300);
           }
         }
       }
@@ -388,7 +395,7 @@ async function startServer() {
       });
     } catch (err) {
       const formatted = formatGeminiError(err);
-      if (formatted.status >= 500) {
+      if (formatted.status >= 500 && formatted.status !== 503) {
         console.error('Error in /api/estimate-meal:', err);
       } else {
         console.warn('/api/estimate-meal error:', formatted.status);

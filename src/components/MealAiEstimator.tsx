@@ -138,7 +138,8 @@ export function MealAiEstimator({
         body: JSON.stringify({ query: trimmed }),
       });
 
-      const data = (await resp.json()) as {
+      const rawText = await resp.text();
+      interface EstimateApiResponse {
         reasoning?: string;
         assumptions?: string;
         items?: Array<{
@@ -153,12 +154,29 @@ export function MealAiEstimator({
         sources?: GroundingSource[];
         usedSearch?: boolean;
         error?: string;
-      };
+      }
+      let data: EstimateApiResponse | null = null;
 
-      if (!resp.ok || !Array.isArray(data.items) || data.items.length === 0) {
-        setErrorMsg(
-          data.error || 'Impossible d’estimer ce repas pour le moment.'
-        );
+      try {
+        data = rawText ? (JSON.parse(rawText) as EstimateApiResponse) : null;
+      } catch {
+        data = null;
+      }
+
+      if (!resp.ok || !data || !Array.isArray(data.items) || data.items.length === 0) {
+        if (data?.error) {
+          setErrorMsg(data.error);
+        } else if (resp.status === 404 || resp.status === 405) {
+          setErrorMsg(
+            `Service d’estimation IA absent sur cet hébergement (HTTP ${resp.status}). Cette fonction nécessite la version serveur (AI Studio), pas un hébergement statique comme GitHub Pages.`
+          );
+        } else if (resp.status >= 500) {
+          setErrorMsg(
+            `Le service d’estimation est temporairement indisponible (HTTP ${resp.status}). Réessaie dans quelques secondes.`
+          );
+        } else {
+          setErrorMsg('Impossible d’estimer ce repas pour le moment.');
+        }
         return;
       }
 
@@ -171,9 +189,15 @@ export function MealAiEstimator({
       setUsedSearch(data.usedSearch !== false);
       setShowAlcoholCol(data.items.some((item) => item.al > 0));
     } catch {
-      setErrorMsg(
-        'Connexion impossible au service d’estimation (vérifie ta connexion réseau).'
-      );
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setErrorMsg(
+          'Tu es hors ligne : une connexion Internet est nécessaire pour estimer un repas.'
+        );
+      } else {
+        setErrorMsg(
+          'Impossible de joindre le serveur d’estimation. Vérifie ta connexion réseau ou rafraîchis la page.'
+        );
+      }
     } finally {
       setLoading(false);
     }
