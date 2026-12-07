@@ -5,10 +5,10 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Croissant,
   Moon,
   Plus,
   RotateCcw,
-  Sunrise,
   Utensils,
 } from 'lucide-react';
 import type {
@@ -67,8 +67,8 @@ interface TodayViewProps {
   onOpenEntry: (entry: LogEntry) => void;
 }
 
-const MEAL_ICONS: Record<MealId, typeof Sunrise> = {
-  b: Sunrise,
+const MEAL_ICONS: Record<MealId, typeof Croissant> = {
+  b: Croissant,
   l: Utensils,
   d: Moon,
   o: Apple,

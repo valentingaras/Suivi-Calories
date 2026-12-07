@@ -41,9 +41,9 @@ function sanitizeFood(f: Food & { note?: unknown }): Food {
 }
 
 export const MEALS: MealMeta[] = [
-  { id: 'b', name: 'Petit-déjeuner', shortName: 'Matin' },
-  { id: 'l', name: 'Déjeuner', shortName: 'Midi' },
-  { id: 'd', name: 'Dîner', shortName: 'Soir' },
+  { id: 'b', name: 'Matin', shortName: 'Matin' },
+  { id: 'l', name: 'Midi', shortName: 'Midi' },
+  { id: 'd', name: 'Soir', shortName: 'Soir' },
   { id: 'o', name: 'Autre', shortName: 'Autre' },
 ];
 

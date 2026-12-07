@@ -5,9 +5,16 @@ import {
   History,
   Monitor,
   Moon,
+  Sparkles,
   Sun,
   Upload,
 } from 'lucide-react';
+import {
+  AI_PROVIDERS,
+  getSavedAiProvider,
+  saveAiProvider,
+  type AiProviderId,
+} from '../utils/mealPromptParser';
 import type {
   ActivityFactor,
   AppState,
@@ -101,6 +108,9 @@ export function ParametresView({
   const [mergeIncludeWeights, setMergeIncludeWeights] = useState(true);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
+  const [aiProvider, setAiProvider] = useState<AiProviderId>(() =>
+    getSavedAiProvider()
+  );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mergeFileInputRef = useRef<HTMLInputElement>(null);
@@ -579,6 +589,61 @@ export function ParametresView({
                 >
                   <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Assistant IA externe */}
+        <section className="rounded-2xl border border-[#E2EAE5] bg-white p-5 sm:p-6 shadow-[0_1px_3px_rgba(16,40,28,0.04)] dark:border-[#25332B] dark:bg-[#16211B] dark:shadow-none">
+          <div className="flex items-center gap-2">
+            <Sparkles
+              className="h-4 w-4 text-[#0D9464] dark:text-[#34D399]"
+              aria-hidden="true"
+            />
+            <h2 className="text-base font-bold text-[#14231C] dark:text-[#EAF2ED]">
+              Assistant IA externe
+            </h2>
+          </div>
+          <p className="mt-1 text-xs leading-relaxed text-[#5B6E64] dark:text-[#98ABA0]">
+            Service ouvert par défaut depuis « Estimer un repas via prompt IA ». Perplexity lance la recherche automatiquement ; ChatGPT et Claude pré-remplissent le champ ; Gemini et le menu Partager copient le prompt prêt à coller.
+          </p>
+
+          <div className="mt-3 space-y-1.5">
+            {AI_PROVIDERS.map((p) => {
+              const selected = aiProvider === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    setAiProvider(p.id);
+                    saveAiProvider(p.id);
+                  }}
+                  className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+                    selected
+                      ? 'border-[#0D9464] bg-[#ECF8F1] dark:border-[#34D399] dark:bg-[#153125]'
+                      : 'border-[#DCE5DF] bg-[#FAFDFB] hover:bg-[#EDF3EF] dark:border-[#27362D] dark:bg-[#111A15] dark:hover:bg-[#1D2B23]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <span className="block text-xs font-semibold text-[#14231C] dark:text-[#EAF2ED]">
+                      {p.label}
+                    </span>
+                    <span className="block truncate text-[11px] text-[#5B6E64] dark:text-[#98ABA0]">
+                      {p.description}
+                    </span>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                      selected
+                        ? 'bg-[#0D9464] text-white dark:bg-[#10B981] dark:text-[#072216]'
+                        : 'bg-[#E5ECE8] text-[#4C5F54] dark:bg-[#223229] dark:text-[#98ABA0]'
+                    }`}
+                  >
+                    {p.badge}
+                  </span>
                 </button>
               );
             })}
