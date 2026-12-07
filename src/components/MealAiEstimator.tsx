@@ -16,12 +16,10 @@ import {
 } from 'lucide-react';
 import { useModalBackHandler } from '../hooks/useModalBackHandler';
 import {
-  AI_PROVIDERS,
   buildMealEstimationPrompt,
   getAiProviderMeta,
   getSavedAiProvider,
   parseAiMealResponse,
-  saveAiProvider,
   type AiProviderId,
 } from '../utils/mealPromptParser';
 import { formatDecimalFr, parseNum, round1 } from '../utils/nutrition';
@@ -162,12 +160,6 @@ export function MealAiEstimator({
     if (!promptText || !providerMeta.buildUrl) return undefined;
     return providerMeta.buildUrl(promptText);
   }, [promptText, providerMeta]);
-
-  const handleChangeProvider = (next: AiProviderId) => {
-    setProvider(next);
-    saveAiProvider(next);
-    setLaunchNotice('');
-  };
 
   const triggerCopyFeedback = () => {
     setCopyFeedback(true);
@@ -425,28 +417,12 @@ export function MealAiEstimator({
             <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
               {/* Step 1: Describe meal & launch/copy prompt */}
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="meal-ai-modal-input"
-                    className="text-xs font-semibold text-[#14231C] dark:text-[#EAF2ED]"
-                  >
-                    1. Décris ton repas & lance le prompt
-                  </label>
-                  <select
-                    aria-label="Assistant IA préféré"
-                    value={provider}
-                    onChange={(e) =>
-                      handleChangeProvider(e.target.value as AiProviderId)
-                    }
-                    className="rounded-lg border border-[#D4DFD8] bg-[#FAFDFB] px-2 py-1 text-[11px] font-semibold text-[#14231C] focus:border-[#0D9464] focus:outline-none dark:border-[#2C3C32] dark:bg-[#111A15] dark:text-[#EAF2ED]"
-                  >
-                    {AI_PROVIDERS.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.label} ({p.badge})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <label
+                  htmlFor="meal-ai-modal-input"
+                  className="block truncate text-xs font-semibold text-[#14231C] dark:text-[#EAF2ED]"
+                >
+                  1. Décris ton repas
+                </label>
 
                 <textarea
                   id="meal-ai-modal-input"
@@ -458,76 +434,76 @@ export function MealAiEstimator({
                   className="w-full resize-none rounded-xl border border-[#D4DFD8] bg-[#FAFDFB] px-3.5 py-2.5 text-sm text-[#14231C] placeholder:text-[#8A9B91] focus:border-[#0D9464] focus:bg-white focus:outline-none dark:border-[#2C3C32] dark:bg-[#111A15] dark:text-[#EAF2ED] dark:placeholder:text-[#6B7E73] dark:focus:border-[#34D399]"
                 />
 
-                <div className="flex flex-wrap gap-2">
-                  {provider === 'copy' ? (
+                {provider === 'copy' ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyOnly()}
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#BFE6D4] bg-[#ECF8F1] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0B7B54] transition-colors hover:bg-[#DCF3E7] dark:border-[#264D3B] dark:bg-[#153125] dark:text-[#34D399] dark:hover:bg-[#1B3E2E] cursor-pointer"
+                  >
+                    {copyFeedback ? (
+                      <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    )}
+                    <span>
+                      {copyFeedback ? 'Prompt copié !' : 'Copier le prompt'}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    {provider === 'share' ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleShareToApp()}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#BFE6D4] bg-[#ECF8F1] px-2.5 py-2 text-xs font-semibold text-[#0B7B54] transition-colors hover:bg-[#DCF3E7] dark:border-[#264D3B] dark:bg-[#153125] dark:text-[#34D399] dark:hover:bg-[#1B3E2E] whitespace-nowrap cursor-pointer"
+                      >
+                        <Share2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Ouvrir une appli</span>
+                      </button>
+                    ) : (
+                      <a
+                        href={launchUrl || '#'}
+                        target={launchUrl ? '_blank' : undefined}
+                        rel={launchUrl ? 'noopener noreferrer' : undefined}
+                        onClick={(e) => {
+                          if (!ensureValidQuery() || !promptText) {
+                            e.preventDefault();
+                            return;
+                          }
+                          void copyTextToClipboard(promptText);
+                          triggerCopyFeedback();
+                          setLaunchNotice(
+                            providerMeta.supportsPrefillUrl
+                              ? `Prompt pré-rempli et copié ! Envoie-le dans ${providerMeta.label}, puis colle sa réponse ci-dessous.`
+                              : `Prompt copié ! Colle-le dans ${providerMeta.label}, puis reviens coller sa réponse ci-dessous.`
+                          );
+                        }}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#BFE6D4] bg-[#ECF8F1] px-2.5 py-2 text-xs font-semibold text-[#0B7B54] transition-colors hover:bg-[#DCF3E7] dark:border-[#264D3B] dark:bg-[#153125] dark:text-[#34D399] dark:hover:bg-[#1B3E2E] whitespace-nowrap"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>Ouvrir {providerMeta.label}</span>
+                      </a>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => void handleCopyOnly()}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-[#BFE6D4] bg-[#ECF8F1] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0B7B54] transition-colors hover:bg-[#DCF3E7] dark:border-[#264D3B] dark:bg-[#153125] dark:text-[#34D399] dark:hover:bg-[#1B3E2E] cursor-pointer"
+                      className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#DCE5DF] bg-[#FAFDFB] px-2.5 py-2 text-xs font-semibold text-[#3F5247] transition-colors hover:bg-[#EDF3EF] dark:border-[#2C3C32] dark:bg-[#111A15] dark:text-[#BDD0C4] dark:hover:bg-[#1D2B23] whitespace-nowrap cursor-pointer"
                     >
                       {copyFeedback ? (
-                        <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <Check
+                          className="h-3.5 w-3.5 shrink-0 text-[#0D9464] dark:text-[#34D399]"
+                          aria-hidden="true"
+                        />
                       ) : (
-                        <Copy className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       )}
                       <span>
                         {copyFeedback ? 'Prompt copié !' : 'Copier le prompt'}
                       </span>
                     </button>
-                  ) : provider === 'share' ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleShareToApp()}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-[#BFE6D4] bg-[#ECF8F1] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0B7B54] transition-colors hover:bg-[#DCF3E7] dark:border-[#264D3B] dark:bg-[#153125] dark:text-[#34D399] dark:hover:bg-[#1B3E2E] cursor-pointer"
-                    >
-                      <Share2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>Envoyer vers une appli du téléphone</span>
-                    </button>
-                  ) : (
-                    <a
-                      href={launchUrl || '#'}
-                      target={launchUrl ? '_blank' : undefined}
-                      rel={launchUrl ? 'noopener noreferrer' : undefined}
-                      onClick={(e) => {
-                        if (!ensureValidQuery() || !promptText) {
-                          e.preventDefault();
-                          return;
-                        }
-                        void copyTextToClipboard(promptText);
-                        triggerCopyFeedback();
-                        setLaunchNotice(
-                          providerMeta.supportsPrefillUrl
-                            ? `Prompt pré-rempli et copié ! Envoie-le dans ${providerMeta.label}, puis copie sa réponse JSON ci-dessous.`
-                            : `Prompt copié ! Colle-le dans ${providerMeta.label}, puis reviens coller sa réponse JSON ci-dessous.`
-                        );
-                      }}
-                      className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-[#BFE6D4] bg-[#ECF8F1] px-3.5 py-2 text-xs sm:text-sm font-semibold text-[#0B7B54] transition-colors hover:bg-[#DCF3E7] dark:border-[#264D3B] dark:bg-[#153125] dark:text-[#34D399] dark:hover:bg-[#1B3E2E]"
-                    >
-                      <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>
-                        {providerMeta.supportsPrefillUrl
-                          ? `Ouvrir ${providerMeta.label} avec le prompt`
-                          : `Copier & ouvrir ${providerMeta.label}`}
-                      </span>
-                    </a>
-                  )}
-
-                  {provider !== 'copy' && (
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyOnly()}
-                      title="Copier uniquement le prompt"
-                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#DCE5DF] bg-[#FAFDFB] px-3 py-2 text-xs font-semibold text-[#3F5247] transition-colors hover:bg-[#EDF3EF] dark:border-[#2C3C32] dark:bg-[#111A15] dark:text-[#BDD0C4] dark:hover:bg-[#1D2B23] cursor-pointer"
-                    >
-                      {copyFeedback ? (
-                        <Check className="h-4 w-4 text-[#0D9464] dark:text-[#34D399]" aria-hidden="true" />
-                      ) : (
-                        <Copy className="h-4 w-4" aria-hidden="true" />
-                      )}
-                      <span>{copyFeedback ? 'Copié' : 'Copier'}</span>
-                    </button>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 {launchNotice && (
                   <p className="text-[11px] leading-snug font-medium text-[#0B7B54] dark:text-[#34D399]">
