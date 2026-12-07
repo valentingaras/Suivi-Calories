@@ -1,9 +1,18 @@
 import { useRef, useState } from 'react';
-import { Download, Monitor, Moon, Sun, Upload } from 'lucide-react';
+import {
+  ClipboardPaste,
+  Download,
+  History,
+  Monitor,
+  Moon,
+  Sun,
+  Upload,
+} from 'lucide-react';
 import type {
   ActivityFactor,
   AppState,
   Goals,
+  LogEntry,
   MealId,
   MealsOn,
   MorphologyCode,
@@ -11,6 +20,14 @@ import type {
   ThemePreference,
   WeightEntry,
 } from '../types/nutrition';
+import {
+  buildHistoryMergePreview,
+  parseHistoryBlob,
+  parseHistoryFile,
+  remapParsedHistoryYear,
+  type HistoryMergePreview,
+  type ParsedHistoryData,
+} from '../utils/historyImport';
 import {
   MEALS,
   ageOf,
@@ -33,6 +50,10 @@ interface ParametresViewProps {
   onToggleMeal: (mealId: MealId, checked: boolean) => string | null;
   onChangeTheme: (theme: ThemePreference) => void;
   onImportState: (imported: AppState) => void;
+  onMergeHistory: (
+    newLogDays: Array<{ dk: string; entries: LogEntry[] }>,
+    newWeights: WeightEntry[]
+  ) => void;
 }
 
 export function ParametresView({
@@ -45,6 +66,7 @@ export function ParametresView({
   onToggleMeal,
   onChangeTheme,
   onImportState,
+  onMergeHistory,
 }: ParametresViewProps) {
   const [kcalStr, setKcalStr] = useState(String(goals.k));
   const [protStr, setProtStr] = useState(String(goals.p));
@@ -72,8 +94,16 @@ export function ParametresView({
     text: string;
     isError: boolean;
   } | null>(null);
+  const [mergePreview, setMergePreview] = useState<HistoryMergePreview | null>(
+    null
+  );
+  const [mergeIncludeLogs, setMergeIncludeLogs] = useState(true);
+  const [mergeIncludeWeights, setMergeIncludeWeights] = useState(true);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mergeFileInputRef = useRef<HTMLInputElement>(null);
 
   // Live calculated guidance based on current saved goals
   const sg = suggestIdealWeight(goals);
@@ -189,6 +219,84 @@ export function ParametresView({
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const formatDateWithYear = (dk: string) =>
+    new Date(`${dk}T00:00:00`).toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+
+  const applyParsedPreview = (parsed: ParsedHistoryData) => {
+    const preview = buildHistoryMergePreview(parsed, fullState.log, weights);
+    const hasAnything =
+      preview.newLogDays.length > 0 ||
+      preview.newWeights.length > 0 ||
+      preview.skippedLogCount > 0 ||
+      preview.skippedWeightCount > 0;
+
+    if (!hasAnything) {
+      setBackupStatus({
+        text: 'Aucune donnée exploitable trouvée (format ODS, CSV/TSV ou JSON avec date, kcal/macros et/ou poids attendu).',
+        isError: true,
+      });
+      return;
+    }
+
+    setMergeIncludeLogs(preview.newLogDays.length > 0);
+    setMergeIncludeWeights(preview.newWeights.length > 0);
+    setMergePreview(preview);
+  };
+
+  const handleSelectMergeFile = async (file: File | undefined) => {
+    if (!file) return;
+    setBackupStatus(null);
+    setMergePreview(null);
+    try {
+      const parsed = await parseHistoryBlob(file);
+      applyParsedPreview(parsed);
+    } catch {
+      setBackupStatus({
+        text: 'Impossible de lire ce fichier d’historique.',
+        isError: true,
+      });
+    } finally {
+      if (mergeFileInputRef.current) mergeFileInputRef.current.value = '';
+    }
+  };
+
+  const handleAnalyzePaste = () => {
+    setBackupStatus(null);
+    setMergePreview(null);
+    const parsed = parseHistoryFile(pasteText);
+    applyParsedPreview(parsed);
+  };
+
+  const handleChangeMergeYear = (nextYear: number) => {
+    if (!mergePreview?.parsed.inferredYear) return;
+    const remapped = remapParsedHistoryYear(
+      mergePreview.parsed,
+      mergePreview.parsed.inferredYear,
+      nextYear
+    );
+    applyParsedPreview(remapped);
+  };
+
+  const handleConfirmMerge = () => {
+    if (!mergePreview) return;
+    const daysToAdd = mergeIncludeLogs ? mergePreview.newLogDays : [];
+    const weightsToAdd = mergeIncludeWeights ? mergePreview.newWeights : [];
+    if (daysToAdd.length === 0 && weightsToAdd.length === 0) return;
+
+    onMergeHistory(daysToAdd, weightsToAdd);
+    setMergePreview(null);
+    setPasteOpen(false);
+    setPasteText('');
+    setBackupStatus({
+      text: `Fusion terminée : ${daysToAdd.length} jour(s) de repas et ${weightsToAdd.length} pesée(s) ajoutés sans modifier vos saisies actuelles.`,
+      isError: false,
+    });
   };
 
   return (
@@ -537,7 +645,7 @@ export function ParametresView({
             <button
               type="button"
               onClick={handleExport}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#DCE5DF] bg-[#FAFDFB] px-3 py-2 text-xs font-semibold text-[#14231C] transition-colors hover:bg-[#EDF3EF] dark:border-[#2C3C32] dark:bg-[#111A15] dark:text-[#EAF2ED] dark:hover:bg-[#1D2B23] cursor-pointer"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#DCE5DF] bg-[#FAFDFB] px-3 py-2 text-xs font-semibold text-[#14231C] transition-colors hover:bg-[#EDF3EF] dark:border-[#2C3C32] dark:bg-[#111A15] dark:text-[#EAF2ED] dark:hover:bg-[#1D2B23] cursor-pointer"
             >
               <Download className="h-4 w-4" aria-hidden="true" />
               Exporter
@@ -546,10 +654,11 @@ export function ParametresView({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#DCE5DF] bg-[#FAFDFB] px-3 py-2 text-xs font-semibold text-[#14231C] transition-colors hover:bg-[#EDF3EF] dark:border-[#2C3C32] dark:bg-[#111A15] dark:text-[#EAF2ED] dark:hover:bg-[#1D2B23] cursor-pointer"
+              title="Restaure une sauvegarde complète en remplaçant les données actuelles"
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#DCE5DF] bg-[#FAFDFB] px-3 py-2 text-xs font-semibold text-[#14231C] transition-colors hover:bg-[#EDF3EF] dark:border-[#2C3C32] dark:bg-[#111A15] dark:text-[#EAF2ED] dark:hover:bg-[#1D2B23] cursor-pointer"
             >
               <Upload className="h-4 w-4" aria-hidden="true" />
-              Importer
+              Restaurer (tout)
             </button>
             <input
               ref={fileInputRef}
@@ -559,6 +668,160 @@ export function ParametresView({
               onChange={(e) => handleImport(e.target.files?.[0])}
             />
           </div>
+
+          <div className="mt-2.5 space-y-2">
+            <button
+              type="button"
+              onClick={() => mergeFileInputRef.current?.click()}
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#BFE6D4] bg-[#F2FBF6] px-3 py-2 text-xs font-semibold text-[#0B7B54] transition-colors hover:bg-[#E2F5EB] dark:border-[#264D3B] dark:bg-[#13261D] dark:text-[#34D399] dark:hover:bg-[#193326] cursor-pointer"
+            >
+              <History className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Fusionner un ancien historique (ODS / CSV / JSON, sans écraser)</span>
+            </button>
+            <input
+              ref={mergeFileInputRef}
+              type="file"
+              accept=".ods,.json,.csv,.tsv,.txt,application/vnd.oasis.opendocument.spreadsheet,application/json,text/csv,text/plain"
+              className="hidden"
+              onChange={(e) => handleSelectMergeFile(e.target.files?.[0])}
+            />
+
+            <button
+              type="button"
+              onClick={() => setPasteOpen((prev) => !prev)}
+              className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-[#52655B] transition-colors hover:bg-[#EDF3EF] hover:text-[#14231C] dark:text-[#98ABA0] dark:hover:bg-[#1D2B23] dark:hover:text-[#EAF2ED] cursor-pointer"
+            >
+              <ClipboardPaste className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {pasteOpen
+                  ? 'Masquer la zone de collage'
+                  : 'Ou coller directement un tableau (Calc / Excel)'}
+              </span>
+            </button>
+
+            {pasteOpen && (
+              <div className="space-y-2 rounded-xl border border-[#DCE5DF] bg-[#FAFDFB] p-3 dark:border-[#2C3C32] dark:bg-[#111A15]">
+                <textarea
+                  rows={5}
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  placeholder="Colle ici tes lignes avec l’en-tête (Date, Poids, Déjeuner, Dîner, Autre, Total, Prot…)"
+                  className="w-full rounded-lg border border-[#D4DFD8] bg-white px-3 py-2 text-xs text-[#14231C] placeholder:text-[#8A9B91] focus:border-[#0D9464] focus:outline-none dark:border-[#2C3C32] dark:bg-[#16211B] dark:text-[#EAF2ED] dark:focus:border-[#34D399]"
+                />
+                <button
+                  type="button"
+                  disabled={!pasteText.trim()}
+                  onClick={handleAnalyzePaste}
+                  className="inline-flex min-h-[40px] w-full items-center justify-center rounded-lg bg-[#0D9464] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#0A7A52] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#10B981] dark:text-[#072216] dark:hover:bg-[#34D399] cursor-pointer"
+                >
+                  Analyser le tableau collé
+                </button>
+              </div>
+            )}
+          </div>
+
+          {mergePreview && (
+            <div className="mt-3 rounded-xl border border-[#CFE4D8] bg-[#F7FBF9] p-3.5 dark:border-[#294034] dark:bg-[#111C16]">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-xs font-bold text-[#14231C] dark:text-[#EAF2ED]">
+                  Aperçu avant fusion · {mergePreview.parsed.formatLabel}
+                </h3>
+                {mergePreview.parsed.minDate && mergePreview.parsed.maxDate && (
+                  <span className="text-[11px] font-medium tabular-nums text-[#52655B] dark:text-[#98ABA0]">
+                    {formatDateWithYear(mergePreview.parsed.minDate)} →{' '}
+                    {formatDateWithYear(mergePreview.parsed.maxDate)}
+                  </span>
+                )}
+              </div>
+
+              {mergePreview.parsed.inferredYear && (
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#DCE5DF] bg-white px-2.5 py-1.5 text-xs dark:border-[#2C3C32] dark:bg-[#16211B]">
+                  <span className="text-[#52655B] dark:text-[#98ABA0]">
+                    Année des dates sans année :
+                  </span>
+                  <select
+                    value={mergePreview.parsed.inferredYear}
+                    onChange={(e) => handleChangeMergeYear(Number(e.target.value))}
+                    className="rounded border border-[#D4DFD8] bg-[#FAFDFB] px-2 py-1 text-xs font-semibold tabular-nums text-[#14231C] focus:border-[#0D9464] focus:outline-none dark:border-[#2C3C32] dark:bg-[#111A15] dark:text-[#EAF2ED]"
+                  >
+                    {Array.from(
+                      { length: 8 },
+                      (_, idx) => new Date().getFullYear() - idx
+                    ).map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="mt-2.5 space-y-1.5 text-xs">
+                <label className="flex min-h-[36px] cursor-pointer items-center gap-2.5 text-[#14231C] dark:text-[#EAF2ED]">
+                  <input
+                    type="checkbox"
+                    checked={mergeIncludeLogs}
+                    disabled={mergePreview.newLogDays.length === 0}
+                    onChange={(e) => setMergeIncludeLogs(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#C6D5CC] accent-[#0D9464] cursor-pointer disabled:opacity-50"
+                  />
+                  <span>
+                    Importer les repas / calories :{' '}
+                    <strong className="tabular-nums">
+                      {mergePreview.newLogDays.length} nouveau(x) jour(s)
+                    </strong>{' '}
+                    <span className="text-[#5B6E64] dark:text-[#98ABA0]">
+                      ({mergePreview.skippedLogCount} déjà saisi(s) conservé(s))
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex min-h-[36px] cursor-pointer items-center gap-2.5 text-[#14231C] dark:text-[#EAF2ED]">
+                  <input
+                    type="checkbox"
+                    checked={mergeIncludeWeights}
+                    disabled={mergePreview.newWeights.length === 0}
+                    onChange={(e) => setMergeIncludeWeights(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#C6D5CC] accent-[#0D9464] cursor-pointer disabled:opacity-50"
+                  />
+                  <span>
+                    Importer les pesées :{' '}
+                    <strong className="tabular-nums">
+                      {mergePreview.newWeights.length} nouvelle(s) pesée(s)
+                    </strong>{' '}
+                    <span className="text-[#5B6E64] dark:text-[#98ABA0]">
+                      ({mergePreview.skippedWeightCount} déjà enregistrée(s) conservée(s))
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              <p className="mt-2 text-[11px] leading-relaxed text-[#52655B] dark:text-[#98ABA0]">
+                Vos aliments, plats, objectifs et saisies actuelles ne seront pas modifiés.
+              </p>
+
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  disabled={
+                    (!mergeIncludeLogs || mergePreview.newLogDays.length === 0) &&
+                    (!mergeIncludeWeights || mergePreview.newWeights.length === 0)
+                  }
+                  onClick={handleConfirmMerge}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-[#0D9464] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0A7A52] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#10B981] dark:text-[#072216] dark:hover:bg-[#34D399] cursor-pointer"
+                >
+                  Fusionner sans écraser
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMergePreview(null)}
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#DCE5DF] bg-white px-3.5 py-2 text-xs font-semibold text-[#52655B] transition-colors hover:bg-[#EDF3EF] dark:border-[#2C3C32] dark:bg-[#16211B] dark:text-[#98ABA0] dark:hover:bg-[#1D2B23] cursor-pointer"
+                >
+                  Annuler
+                </button>
+              </div>
+            </div>
+          )}
 
           {backupStatus && (
             <p

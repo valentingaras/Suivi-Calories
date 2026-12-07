@@ -35,6 +35,10 @@ import {
   visibleMealsForEntries,
 } from '../utils/nutrition';
 import { CalorieRing } from './CalorieRing';
+import {
+  MealAiEstimator,
+  type EstimatedMealDraftInput,
+} from './MealAiEstimator';
 
 interface TodayViewProps {
   currentDate: string;
@@ -59,6 +63,7 @@ interface TodayViewProps {
     options?: { units?: number; cl?: number }
   ) => void;
   onAddTempMealPortion: (dish: TempMeal, percent: number, meal: MealId) => void;
+  onAddEstimatedEntries: (items: EstimatedMealDraftInput[], meal: MealId) => void;
   onOpenEntry: (entry: LogEntry) => void;
 }
 
@@ -124,6 +129,7 @@ export function TodayView({
   onOpenNewFood,
   onAddEntry,
   onAddTempMealPortion,
+  onAddEstimatedEntries,
   onOpenEntry,
 }: TodayViewProps) {
   const [gramsInput, setGramsInput] = useState('');
@@ -852,6 +858,11 @@ export function TodayView({
                 )}
               </>
             )}
+
+            <MealAiEstimator
+              mealLabel={effectiveMealMeta.name}
+              onConfirmAdd={(items) => onAddEstimatedEntries(items, effectiveMeal)}
+            />
           </section>
 
           {/* Current Meal Log List */}

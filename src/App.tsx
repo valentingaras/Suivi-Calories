@@ -11,6 +11,7 @@ import {
 import { ParametresView } from './components/ParametresView';
 import { PeseeView } from './components/PeseeView';
 import { SuiviView } from './components/SuiviView';
+import type { EstimatedMealDraftInput } from './components/MealAiEstimator';
 import { TodayView } from './components/TodayView';
 import { TopNav } from './components/TopNav';
 import { OfflineIndicator } from './components/PWAInstallButton';
@@ -23,6 +24,7 @@ import type {
   MealId,
   TempMeal,
   ThemePreference,
+  WeightEntry,
 } from './types/nutrition';
 import { readFromIndexedDB } from './utils/db';
 import {
@@ -200,6 +202,32 @@ export default function App() {
       log: {
         ...prev.log,
         [currentDate]: [...(prev.log[currentDate] || []), entry],
+      },
+    }));
+  };
+
+  const handleAddEstimatedEntries = (
+    items: EstimatedMealDraftInput[],
+    meal: MealId
+  ) => {
+    const stamp = Date.now();
+    const newEntries: LogEntry[] = items.map((item, idx) => ({
+      id: `ai_${stamp}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+      n: capitalizeFoodName(item.n) || item.n,
+      g: round1(item.g),
+      k: Math.round(item.k * 10) / 10,
+      p: round1(item.p),
+      c: round1(item.c),
+      f: round1(item.f),
+      ...(item.al > 0 ? { al: round1(item.al) } : {}),
+      m: meal,
+    }));
+
+    updateState((prev) => ({
+      ...prev,
+      log: {
+        ...prev.log,
+        [currentDate]: [...(prev.log[currentDate] || []), ...newEntries],
       },
     }));
   };
@@ -490,6 +518,36 @@ export default function App() {
     setState(normalized);
   };
 
+  const handleMergeHistory = (
+    newLogDays: Array<{ dk: string; entries: LogEntry[] }>,
+    newWeights: WeightEntry[]
+  ) => {
+    updateState((prev) => {
+      const nextLog: Record<string, LogEntry[]> = { ...prev.log };
+      for (const { dk, entries } of newLogDays) {
+        if (entries.length === 0) continue;
+        if (prev.log[dk] && prev.log[dk].length > 0) continue;
+        nextLog[dk] = entries;
+      }
+
+      const existingWeightDates = new Set(prev.weights.map((w) => w.d));
+      const mergedWeights = [...prev.weights];
+      for (const pt of newWeights) {
+        if (!existingWeightDates.has(pt.d)) {
+          existingWeightDates.add(pt.d);
+          mergedWeights.push(pt);
+        }
+      }
+      mergedWeights.sort((a, b) => (a.d < b.d ? -1 : 1));
+
+      return {
+        ...prev,
+        log: nextLog,
+        weights: mergedWeights,
+      };
+    });
+  };
+
   const handleImportCsvFoods = (importedFoods: Food[]): number => {
     let added = 0;
     updateState((prev) => {
@@ -555,6 +613,7 @@ export default function App() {
             }
             onAddEntry={handleAddEntry}
             onAddTempMealPortion={handleAddTempMealPortion}
+            onAddEstimatedEntries={handleAddEstimatedEntries}
             onOpenEntry={(entry) => setEditingEntry(entry)}
           />
         )}
@@ -645,6 +704,7 @@ export default function App() {
             onToggleMeal={handleToggleMeal}
             onChangeTheme={handleChangeTheme}
             onImportState={handleImportState}
+            onMergeHistory={handleMergeHistory}
           />
         )}
       </main>
