@@ -8,8 +8,19 @@ import {
   formatDecimalFr,
   formatShortDate,
   round1,
+  todayKey,
 } from '../utils/nutrition';
 import { MetabolismCard } from './MetabolismCard';
+
+type AverageWindow = 7 | 14 | 30 | 90 | 'all';
+
+const AVERAGE_WINDOWS: Array<{ value: AverageWindow; label: string }> = [
+  { value: 7, label: '7 j' },
+  { value: 14, label: '14 j' },
+  { value: 30, label: '30 j' },
+  { value: 90, label: '90 j' },
+  { value: 'all', label: 'Tout' },
+];
 
 interface SuiviViewProps {
   log: Record<string, LogEntry[]>;
@@ -29,6 +40,7 @@ export function SuiviView({
   const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
   const [hoveredWeightIdx, setHoveredWeightIdx] = useState<number | null>(null);
   const [showAllHistory, setShowAllHistory] = useState(false);
+  const [avgWindow, setAvgWindow] = useState<AverageWindow>(7);
 
   const days14 = useMemo(() => {
     const now = new Date();
@@ -42,30 +54,48 @@ export function SuiviView({
   }, [log]);
 
   const averages = useMemo(() => {
-    const last7Past = days14.slice(6, 13);
-    const active = last7Past.filter((d) => d.totals.n > 0);
+    const today = todayKey();
+    const active: Array<ReturnType<typeof dayTotals>> = [];
+
+    if (avgWindow === 'all') {
+      for (const dk of Object.keys(log)) {
+        if (dk >= today) continue;
+        const totals = dayTotals(log[dk]);
+        if (totals.n > 0) active.push(totals);
+      }
+    } else {
+      const now = new Date();
+      for (let i = 1; i <= avgWindow; i++) {
+        const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        const totals = dayTotals(log[dateKey(dt)]);
+        if (totals.n > 0) active.push(totals);
+      }
+    }
+
     const n = active.length;
-    let al = 0;
-    for (const d of last7Past) al += d.totals.al;
-    if (!n) return { n: 0, k: 0, p: 0, c: 0, f: 0, al };
+    if (!n) return { n: 0, k: 0, p: 0, c: 0, f: 0, al: 0, weeklyAlDoses: 0 };
+
     const sum = active.reduce(
       (acc, d) => ({
-        k: acc.k + d.totals.k,
-        p: acc.p + d.totals.p,
-        c: acc.c + d.totals.c,
-        f: acc.f + d.totals.f,
+        k: acc.k + d.k,
+        p: acc.p + d.p,
+        c: acc.c + d.c,
+        f: acc.f + d.f,
+        al: acc.al + d.al,
       }),
-      { k: 0, p: 0, c: 0, f: 0 }
+      { k: 0, p: 0, c: 0, f: 0, al: 0 }
     );
+
     return {
       n,
       k: Math.round(sum.k / n),
       p: round1(sum.p / n),
       c: round1(sum.c / n),
       f: round1(sum.f / n),
-      al,
+      al: sum.al,
+      weeklyAlDoses: round1((sum.al / 10 / n) * 7),
     };
-  }, [days14]);
+  }, [log, avgWindow]);
 
   const sortedWeights = useMemo(
     () => [...weights].sort((a, b) => (a.d < b.d ? -1 : 1)),
@@ -137,24 +167,51 @@ export function SuiviView({
 
   return (
     <div className="space-y-6">
-      {/* 7-day Averages */}
+      {/* Averages */}
       <section className="rounded-2xl border border-[#E2EAE5] bg-white p-5 sm:p-6 shadow-[0_1px_3px_rgba(16,40,28,0.04)] dark:border-[#25332B] dark:bg-[#16211B] dark:shadow-none">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-base font-bold text-[#14231C] dark:text-[#EAF2ED]">
-            Moyennes sur 7 jours
-          </h2>
-          <span className="text-xs font-medium text-[#5B6E64] dark:text-[#98ABA0]">
-            {averages.n > 0
-              ? `7 j passés (hors aujourd’hui) · ${averages.n} j renseigné${
-                  averages.n > 1 ? 's' : ''
-                }`
-              : '7 j passés (hors aujourd’hui)'}
-          </span>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-bold text-[#14231C] dark:text-[#EAF2ED]">
+              {avgWindow === 'all'
+                ? 'Moyennes (tout l’historique)'
+                : `Moyennes sur ${avgWindow} jours`}
+            </h2>
+            {averages.n > 0 && (
+              <p className="mt-0.5 text-xs font-medium text-[#5B6E64] dark:text-[#98ABA0]">
+                {averages.n} jour{averages.n > 1 ? 's' : ''} renseigné
+                {averages.n > 1 ? 's' : ''}
+              </p>
+            )}
+          </div>
+
+          <div
+            role="group"
+            aria-label="Période des moyennes"
+            className="inline-grid grid-cols-5 gap-1 rounded-xl bg-[#ECF2EE] p-1 self-start sm:self-auto dark:bg-[#111A15]"
+          >
+            {AVERAGE_WINDOWS.map((opt) => {
+              const active = avgWindow === opt.value;
+              return (
+                <button
+                  key={String(opt.value)}
+                  type="button"
+                  onClick={() => setAvgWindow(opt.value)}
+                  className={`min-h-[36px] rounded-lg px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-white text-[#14231C] shadow-xs dark:bg-[#1D2B23] dark:text-[#EAF2ED]'
+                      : 'text-[#55685E] hover:text-[#14231C] dark:text-[#98ABA0] dark:hover:text-[#EAF2ED]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {averages.n === 0 ? (
           <p className="mt-3 text-sm text-[#5B6E64] dark:text-[#98ABA0]">
-            Aucune donnée enregistrée sur les 7 derniers jours passés.
+            Aucune donnée enregistrée sur cette période.
           </p>
         ) : (
           <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
@@ -195,7 +252,7 @@ export function SuiviView({
             </div>
             <div className="col-span-2 rounded-xl bg-[#F6FAF7] p-3.5 sm:col-span-1 dark:bg-[#1C2A22]">
               <span className="block text-xs font-medium text-[#6D28D9] dark:text-[#A78BFA]">
-                Alcool (7 j)
+                {avgWindow === 'all' ? 'Alcool (total)' : `Alcool (${avgWindow} j)`}
               </span>
               <strong className="mt-1 block text-xl font-bold tabular-nums text-[#14231C] dark:text-[#EAF2ED] font-display">
                 {formatDecimalFr(averages.al / 10)}{' '}
@@ -205,6 +262,9 @@ export function SuiviView({
               </strong>
               <span className="mt-0.5 block text-xs font-medium tabular-nums text-[#5B6E64] dark:text-[#98ABA0]">
                 {Math.round(averages.al * 7)} kcal
+                {avgWindow !== 7
+                  ? ` · ${formatDecimalFr(averages.weeklyAlDoses)} d/sem.`
+                  : ''}
               </span>
             </div>
           </div>

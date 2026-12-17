@@ -1,5 +1,15 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Globe, Loader2, Pencil, ScanBarcode, Search, Trash2, X } from 'lucide-react';
+import {
+  BookmarkPlus,
+  Check,
+  Globe,
+  Loader2,
+  Pencil,
+  ScanBarcode,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type {
   DrinkCategory,
   Food,
@@ -954,6 +964,7 @@ interface EntryEditModalProps {
     options?: { units?: number; cl?: number }
   ) => void;
   onEditFood: (entry: LogEntry, currentGrams: number, currentMeal: MealId) => void;
+  onSaveToFoods?: (entry: LogEntry) => 'added' | 'updated';
   onDelete: (entryId: string) => void;
 }
 
@@ -963,12 +974,14 @@ export function EntryEditModal({
   onClose,
   onUpdate,
   onEditFood,
+  onSaveToFoods,
   onDelete,
 }: EntryEditModalProps) {
   const [gramsStr, setGramsStr] = useState('');
   const [editMode, setEditMode] = useState<'g' | 'unit'>('g');
   const [meal, setMeal] = useState<MealId>('o');
   const [error, setError] = useState('');
+  const [savedNotice, setSavedNotice] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
   useModalBackHandler(Boolean(entry), onClose);
@@ -1014,8 +1027,9 @@ export function EntryEditModal({
       );
       setMeal(mealOf(entry));
       setError('');
+      setSavedNotice('');
     }
-  }, [entry]);
+  }, [entry?.id]);
 
   if (!entry) return null;
 
@@ -1228,6 +1242,15 @@ export function EntryEditModal({
           </p>
         )}
 
+        {savedNotice && (
+          <p
+            role="status"
+            className="mt-3 rounded-xl bg-[#ECF8F1] px-3 py-2 text-xs font-semibold text-[#0B7B54] dark:bg-[#163627] dark:text-[#34D399]"
+          >
+            {savedNotice}
+          </p>
+        )}
+
         <div className="mt-5 grid gap-2">
           <button
             type="button"
@@ -1236,6 +1259,27 @@ export function EntryEditModal({
           >
             Valider
           </button>
+          {!isPctEntry && !matchedFood && onSaveToFoods && (
+            <button
+              type="button"
+              onClick={() => {
+                const status = onSaveToFoods(entry);
+                setSavedNotice(
+                  status === 'updated'
+                    ? `« ${entry.n} » mis à jour dans Aliments${
+                        entry.g > 0 ? ` (1 portion = ${formatDecimalFr(entry.g)} g)` : ''
+                      }.`
+                    : `« ${entry.n} » ajouté à la liste des aliments${
+                        entry.g > 0 ? ` (1 portion = ${formatDecimalFr(entry.g)} g)` : ''
+                      }.`
+                );
+              }}
+              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#BFE6D4] bg-[#F2FBF6] px-4 text-sm font-semibold text-[#0B7B54] transition-colors hover:bg-[#E2F5EB] dark:border-[#264D3B] dark:bg-[#13261D] dark:text-[#34D399] dark:hover:bg-[#193326] cursor-pointer"
+            >
+              <BookmarkPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+              Ajouter à la liste des aliments
+            </button>
+          )}
           {!isPctEntry && (
             <button
               type="button"
@@ -1273,17 +1317,27 @@ export function EntryEditModal({
 interface DayDetailModalProps {
   dateKeyStr: string | null;
   entries: LogEntry[];
+  foods?: Food[];
   onClose: () => void;
+  onSaveEntryToFoods?: (dateKeyStr: string, entry: LogEntry) => 'added' | 'updated';
   onJumpToDay: (dk: string) => void;
 }
 
 export function DayDetailModal({
   dateKeyStr,
   entries,
+  foods = [],
   onClose,
+  onSaveEntryToFoods,
   onJumpToDay,
 }: DayDetailModalProps) {
+  const [savedNotice, setSavedNotice] = useState('');
+
   useModalBackHandler(Boolean(dateKeyStr), onClose);
+
+  useEffect(() => {
+    setSavedNotice('');
+  }, [dateKeyStr]);
 
   if (!dateKeyStr) return null;
 
@@ -1340,39 +1394,89 @@ export function DayDetailModal({
                   <span className="tabular-nums">{Math.round(mealKcal)} kcal</span>
                 </div>
                 <ul className="divide-y divide-[#EDF2EE] rounded-xl border border-[#EDF2EE] bg-[#FAFDFB] px-3 dark:divide-[#233229] dark:border-[#233229] dark:bg-[#121B16]">
-                  {list.map((x) => (
-                    <li
-                      key={x.id}
-                      className="flex items-center justify-between gap-2 py-2 text-xs"
-                    >
-                      <div>
-                        <span className="block font-semibold text-[#14231C] dark:text-[#EAF2ED]">
-                          {x.n}
-                        </span>
-                        <span className="tabular-nums text-[#5B6E64] dark:text-[#98ABA0]">
-                          {x.pct && x.pct > 0
-                            ? `${formatDecimalFr(x.pct)} % du plat${
-                                x.g > 0 ? ` (${formatDecimalFr(x.g)} g)` : ''
-                              }`
-                            : x.cl && x.cl > 0
-                              ? `${formatDecimalFr(x.cl)} cL`
-                              : x.u && x.u > 0
-                                ? `${formatDecimalFr(x.u)} ${
-                                    x.u < 2 ? 'unité' : 'unités'
-                                  } (${formatDecimalFr(x.g)} g)`
-                                : `${formatDecimalFr(x.g)} g`}
-                        </span>
-                      </div>
-                      <span className="font-semibold tabular-nums text-[#3C5045] dark:text-[#B9CBC0]">
-                        {Math.round(x.k)} kcal
-                      </span>
-                    </li>
-                  ))}
+                  {list.map((x) => {
+                    const isKnownFood =
+                      Boolean(x.pct && x.pct > 0) ||
+                      foods.some(
+                        (f) =>
+                          (x.foodId && f.id === x.foodId) ||
+                          normText(f.n) === normText(x.n)
+                      );
+                    return (
+                      <li
+                        key={x.id}
+                        className="flex items-center justify-between gap-2 py-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <span className="block truncate font-semibold text-[#14231C] dark:text-[#EAF2ED]">
+                            {x.n}
+                          </span>
+                          <span className="tabular-nums text-[#5B6E64] dark:text-[#98ABA0]">
+                            {x.pct && x.pct > 0
+                              ? `${formatDecimalFr(x.pct)} % du plat${
+                                  x.g > 0 ? ` (${formatDecimalFr(x.g)} g)` : ''
+                                }`
+                              : x.cl && x.cl > 0
+                                ? `${formatDecimalFr(x.cl)} cL`
+                                : x.u && x.u > 0
+                                  ? `${formatDecimalFr(x.u)} ${
+                                      x.u < 2 ? 'unité' : 'unités'
+                                    } (${formatDecimalFr(x.g)} g)`
+                                  : `${formatDecimalFr(x.g)} g`}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="font-semibold tabular-nums text-[#3C5045] dark:text-[#B9CBC0]">
+                            {Math.round(x.k)} kcal
+                          </span>
+                          {!isKnownFood && onSaveEntryToFoods && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const status = onSaveEntryToFoods(dateKeyStr, x);
+                                setSavedNotice(
+                                  status === 'updated'
+                                    ? `« ${x.n} » mis à jour dans Aliments.`
+                                    : `« ${x.n} » ajouté à la liste des aliments${
+                                        x.g > 0
+                                          ? ` (1 portion = ${formatDecimalFr(x.g)} g)`
+                                          : ''
+                                      }.`
+                                );
+                              }}
+                              title="Ajouter à la liste des aliments"
+                              aria-label={`Ajouter ${x.n} à la liste des aliments`}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg text-[#0D9464] transition-colors hover:bg-[#ECF8F1] dark:text-[#34D399] dark:hover:bg-[#18382A] cursor-pointer"
+                            >
+                              <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                          {x.foodId && x.id.startsWith('ai_') && (
+                            <span
+                              title="Enregistré dans Aliments"
+                              className="flex h-7 w-7 items-center justify-center text-[#0B7B54] dark:text-[#34D399]"
+                            >
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             );
           })}
         </div>
+
+        {savedNotice && (
+          <p
+            role="status"
+            className="mt-3 rounded-xl bg-[#ECF8F1] px-3 py-2 text-xs font-semibold text-[#0B7B54] dark:bg-[#163627] dark:text-[#34D399]"
+          >
+            {savedNotice}
+          </p>
+        )}
 
         <div className="mt-5 grid grid-cols-2 gap-2">
           <button

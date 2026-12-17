@@ -87,7 +87,7 @@ export function computeMetabolismEstimate(
     windowDays,
     excludeLowDays,
     minKcalThreshold = DEFAULT_MIN_KCAL_FLOOR,
-    anchorDateKey = todayKey(),
+    anchorDateKey = shiftDateKey(todayKey(), -1),
   } = options;
 
   const req = getWindowRequirements(windowDays);
@@ -137,13 +137,11 @@ export function computeMetabolismEstimate(
     .sort((a, b) => (a.d < b.d ? -1 : 1));
 
   const firstFoodDk = validIntakes[0]?.dk ?? null;
-  const lastFoodDk = validIntakes[validIntakes.length - 1]?.dk ?? null;
   const firstWeightDk = windowWeights[0]?.d ?? null;
   const lastWeightDk = windowWeights[windowWeights.length - 1]?.d ?? null;
 
-  // Determine effective active span inside the selected window
+  // Determine effective active span inside the selected window (excluding today)
   const candidateStarts = [firstFoodDk, firstWeightDk].filter(Boolean) as string[];
-  const candidateEnds = [lastFoodDk, lastWeightDk].filter(Boolean) as string[];
 
   const windowStart =
     numericWindowStart ??
@@ -152,18 +150,9 @@ export function computeMetabolismEstimate(
       : windowEnd);
 
   let effectiveDays = 0;
-  if (candidateStarts.length > 0 && candidateEnds.length > 0) {
+  if (candidateStarts.length > 0) {
     const effStart = candidateStarts.reduce((a, b) => (a < b ? a : b));
-    const latestData = candidateEnds.reduce((a, b) => (a > b ? a : b));
-    // Include up to yesterday if today hasn't been logged yet, otherwise up to today
-    const yesterdayDk = shiftDateKey(anchorDateKey, -1);
-    const effEnd =
-      latestData === anchorDateKey
-        ? anchorDateKey
-        : latestData >= yesterdayDk
-          ? yesterdayDk
-          : anchorDateKey;
-    effectiveDays = Math.max(1, diffCalendarDays(effStart, effEnd) + 1);
+    effectiveDays = Math.max(1, diffCalendarDays(effStart, windowEnd) + 1);
   }
 
   const weightSpanDays =

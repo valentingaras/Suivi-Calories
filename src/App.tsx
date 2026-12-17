@@ -270,6 +270,56 @@ export default function App() {
     return 'added';
   };
 
+  const handleSaveEntryToFoods = (
+    dateKeyStr: string,
+    entry: LogEntry
+  ): 'added' | 'updated' => {
+    const cleanName = capitalizeFoodName(entry.n) || entry.n.trim();
+    if (!cleanName) return 'added';
+    const hasWeight = entry.g > 0;
+    const ratio = hasWeight ? 100 / entry.g : 1;
+    const normalizedFood: Omit<Food, 'id'> = {
+      n: cleanName,
+      k: Math.round(entry.k * ratio),
+      p: round1(entry.p * ratio),
+      c: round1(entry.c * ratio),
+      f: round1(entry.f * ratio),
+      ...(entry.al && entry.al > 0 ? { a: round1(entry.al * ratio) } : {}),
+      ...(hasWeight ? { u: round1(entry.g) } : {}),
+    };
+
+    const normKey = normText(cleanName);
+    const existing = state.foods.find((f) => normText(f.n) === normKey);
+    const targetFoodId =
+      existing?.id ?? `f${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const status: 'added' | 'updated' = existing ? 'updated' : 'added';
+    const savedFood: Food = { id: targetFoodId, ...normalizedFood };
+
+    updateState((prev) => {
+      const nextFoods = existing
+        ? prev.foods.map((f) => (f.id === existing.id ? savedFood : f))
+        : [...prev.foods, savedFood];
+      const dayEntries = prev.log[dateKeyStr] || [];
+      const nextDayEntries = dayEntries.map((x) =>
+        x.id === entry.id ? { ...x, foodId: targetFoodId } : x
+      );
+      return {
+        ...prev,
+        foods: nextFoods,
+        log: {
+          ...prev.log,
+          [dateKeyStr]: nextDayEntries,
+        },
+      };
+    });
+
+    setEditingEntry((prev) =>
+      prev && prev.id === entry.id ? { ...prev, foodId: targetFoodId } : prev
+    );
+
+    return status;
+  };
+
   const handleSaveTempMeal = (
     dishData: Omit<TempMeal, 'id' | 'createdAt'>,
     existingId?: string
@@ -407,7 +457,7 @@ export default function App() {
       state.foods.find((f) => normText(f.n) === normText(entry.n)) ||
       null;
 
-    const factor = entry.g > 0 ? 100 / entry.g : 0;
+    const factor = entry.g > 0 ? 100 / entry.g : 1;
     const prefillFood: Food = matched ?? {
       id: '',
       n: entry.n,
@@ -416,6 +466,7 @@ export default function App() {
       c: round1(entry.c * factor),
       f: round1(entry.f * factor),
       ...(entry.al ? { a: round1(entry.al * factor) } : {}),
+      ...(entry.g > 0 ? { u: round1(entry.g) } : {}),
     };
 
     setEditingEntry(null);
@@ -844,13 +895,16 @@ export default function App() {
         onClose={() => setEditingEntry(null)}
         onUpdate={handleUpdateEntry}
         onEditFood={handleEditFoodFromEntry}
+        onSaveToFoods={(entry) => handleSaveEntryToFoods(currentDate, entry)}
         onDelete={handleDeleteEntry}
       />
 
       <DayDetailModal
         dateKeyStr={detailDayKey}
         entries={detailDayKey ? state.log[detailDayKey] || [] : []}
+        foods={state.foods}
         onClose={() => setDetailDayKey(null)}
+        onSaveEntryToFoods={handleSaveEntryToFoods}
         onJumpToDay={(dk) => {
           setDetailDayKey(null);
           setCurrentDate(dk);
