@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Search, Trash2 } from 'lucide-react';
+import { Check, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import type { Food, TempMeal, TempMealItem } from '../types/nutrition';
 import {
   capitalizeFoodName,
@@ -49,6 +49,17 @@ export function TempMealBuilder({
   const [customGrams, setCustomGrams] = useState('');
 
   const [error, setError] = useState('');
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editItemName, setEditItemName] = useState('');
+  const [editItemUnitMode, setEditItemUnitMode] = useState<'g' | 'unit'>('g');
+  const [editItemAmount, setEditItemAmount] = useState('');
+  const [editItemKcal, setEditItemKcal] = useState('');
+  const [editItemProt, setEditItemProt] = useState('');
+  const [editItemCarb, setEditItemCarb] = useState('');
+  const [editItemFat, setEditItemFat] = useState('');
+  const [editItemAl, setEditItemAl] = useState('');
+  const [editItemError, setEditItemError] = useState('');
+
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -67,6 +78,8 @@ export function TempMealBuilder({
     setCustomCarb('');
     setCustomFat('');
     setCustomGrams('');
+    setEditingItemId(null);
+    setEditItemError('');
     setError('');
   }, [editingMeal]);
 
@@ -256,7 +269,144 @@ export function TempMealBuilder({
   };
 
   const handleRemoveItem = (id: string) => {
+    if (editingItemId === id) {
+      setEditingItemId(null);
+      setEditItemError('');
+    }
     setItems((prev) => prev.filter((it) => it.id !== id));
+  };
+
+  const getLinkedFoodForItem = (it: TempMealItem): Food | null => {
+    if (it.kind !== 'food' || !it.foodId) return null;
+    return foods.find((f) => f.id === it.foodId) ?? null;
+  };
+
+  const handleStartEditItem = (it: TempMealItem) => {
+    setEditItemError('');
+    setEditingItemId(it.id);
+    const linkedFood = getLinkedFoodForItem(it);
+    if (linkedFood) {
+      if (linkedFood.b) {
+        setEditItemUnitMode('g');
+        setEditItemAmount(it.g > 0 ? String(round1(it.g / 10)) : '');
+      } else if (
+        linkedFood.u &&
+        linkedFood.u > 0 &&
+        (it.n.includes('unité') ||
+          (it.g > 0 && Math.abs(it.g / linkedFood.u - Math.round(it.g / linkedFood.u)) < 0.05))
+      ) {
+        setEditItemUnitMode('unit');
+        setEditItemAmount(String(round1(it.g / linkedFood.u)));
+      } else {
+        setEditItemUnitMode('g');
+        setEditItemAmount(it.g > 0 ? String(round1(it.g)) : '');
+      }
+    } else {
+      setEditItemUnitMode('g');
+      setEditItemAmount(it.g > 0 ? String(round1(it.g)) : '');
+    }
+    setEditItemName(it.n);
+    setEditItemKcal(String(Math.round(it.k)));
+    setEditItemProt(String(round1(it.p)));
+    setEditItemCarb(String(round1(it.c)));
+    setEditItemFat(String(round1(it.f)));
+    setEditItemAl(it.al && it.al > 0 ? String(round1(it.al)) : '');
+  };
+
+  const recalculateFromLinkedFood = (
+    linkedFood: Food,
+    rawAmount: string,
+    mode: 'g' | 'unit'
+  ) => {
+    const amt = parseNum(rawAmount);
+    if (!(amt > 0)) return;
+    const isDrink = Boolean(linkedFood.b);
+    const effectiveMode = isDrink
+      ? 'cl'
+      : mode === 'unit' && linkedFood.u && linkedFood.u > 0
+        ? 'unit'
+        : 'g';
+    const g =
+      effectiveMode === 'cl'
+        ? round1(amt * 10)
+        : effectiveMode === 'unit' && linkedFood.u
+          ? round1(amt * linkedFood.u)
+          : round1(amt);
+    const ratio = g / 100;
+    const suffix =
+      effectiveMode === 'cl'
+        ? ` (${formatDecimalFr(amt)} cL)`
+        : effectiveMode === 'unit'
+          ? ` (${formatDecimalFr(amt)} ${amt < 2 ? 'unité' : 'unités'})`
+          : '';
+    setEditItemName(`${linkedFood.n}${suffix}`);
+    setEditItemKcal(String(Math.round(linkedFood.k * ratio)));
+    setEditItemProt(String(round1(linkedFood.p * ratio)));
+    setEditItemCarb(String(round1(linkedFood.c * ratio)));
+    setEditItemFat(String(round1(linkedFood.f * ratio)));
+    setEditItemAl(
+      linkedFood.a && linkedFood.a > 0 ? String(round1(linkedFood.a * ratio)) : ''
+    );
+  };
+
+  const handleScaleCustomItemByWeight = (origItem: TempMealItem) => {
+    const newG = parseNum(editItemAmount);
+    if (!(origItem.g > 0) || !(newG > 0)) return;
+    const ratio = newG / origItem.g;
+    setEditItemKcal(String(Math.round(origItem.k * ratio)));
+    setEditItemProt(String(round1(origItem.p * ratio)));
+    setEditItemCarb(String(round1(origItem.c * ratio)));
+    setEditItemFat(String(round1(origItem.f * ratio)));
+    if (origItem.al && origItem.al > 0) {
+      setEditItemAl(String(round1(origItem.al * ratio)));
+    }
+  };
+
+  const buildEditedItem = (origItem: TempMealItem): TempMealItem | null => {
+    const cleanItemName = capitalizeFoodName(editItemName) || origItem.n;
+    const linkedFood = getLinkedFoodForItem(origItem);
+    const rawAmt = editItemAmount.trim() === '' ? 0 : parseNum(editItemAmount);
+    const g = linkedFood
+      ? linkedFood.b
+        ? round1(rawAmt * 10)
+        : editItemUnitMode === 'unit' && linkedFood.u
+          ? round1(rawAmt * linkedFood.u)
+          : round1(rawAmt)
+      : round1(rawAmt);
+    const p = parseOptionalZero(editItemProt);
+    const c = parseOptionalZero(editItemCarb);
+    const f = parseOptionalZero(editItemFat);
+    const al = parseOptionalZero(editItemAl);
+    const hasK = editItemKcal.trim() !== '';
+    const rawK = hasK ? parseNum(editItemKcal) : Math.round(p * 4 + c * 4 + f * 9 + al * 7);
+
+    if ([g, p, c, f, al, rawK].some((v) => Number.isNaN(v) || v < 0)) {
+      setEditItemError('Vérifie que les valeurs saisies sont positives.');
+      return null;
+    }
+    if (rawK === 0 && p === 0 && c === 0 && f === 0 && al === 0) {
+      setEditItemError('Entre au moins des calories ou macros > 0.');
+      return null;
+    }
+
+    return {
+      ...origItem,
+      n: cleanItemName,
+      g,
+      k: Math.round(rawK),
+      p: round1(p),
+      c: round1(c),
+      f: round1(f),
+      ...(al > 0 ? { al: round1(al) } : { al: undefined }),
+    };
+  };
+
+  const handleConfirmEditItem = (origItem: TempMealItem) => {
+    setEditItemError('');
+    const updated = buildEditedItem(origItem);
+    if (!updated) return;
+    setItems((prev) => prev.map((it) => (it.id === origItem.id ? updated : it)));
+    setEditingItemId(null);
   };
 
   const handleSaveDish = () => {
@@ -269,6 +419,18 @@ export function TempMealBuilder({
     }
 
     let finalItems = items;
+    if (editingItemId) {
+      const activeOrig = finalItems.find((it) => it.id === editingItemId);
+      if (activeOrig) {
+        const committed = buildEditedItem(activeOrig);
+        if (!committed) return;
+        finalItems = finalItems.map((it) =>
+          it.id === editingItemId ? committed : it
+        );
+        setItems(finalItems);
+        setEditingItemId(null);
+      }
+    }
     if (finalItems.length === 0 && addMode === 'custom') {
       const hasAnyCustomField = [
         customKcal,
@@ -652,39 +814,277 @@ export function TempMealBuilder({
               Aucun élément ajouté pour l’instant.
             </div>
           ) : (
-            <ul className="max-h-48 divide-y divide-[#EDF2EE] overflow-y-auto rounded-xl border border-[#E2EAE5] bg-white px-3 dark:divide-[#233229] dark:border-[#25332B] dark:bg-[#121B16]">
-              {items.map((it) => (
-                <li
-                  key={it.id}
-                  className="flex items-center justify-between gap-2 py-2.5 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate font-semibold text-[#14231C] dark:text-[#EAF2ED]">
-                        {it.n}
-                      </span>
-                      {it.kind === 'custom' && (
-                        <span className="shrink-0 rounded bg-[#ECF8F1] px-1.5 py-0.5 text-[10px] font-semibold text-[#0B7B54] dark:bg-[#18382A] dark:text-[#34D399]">
-                          Libre
+            <ul className="max-h-72 divide-y divide-[#EDF2EE] overflow-y-auto rounded-xl border border-[#E2EAE5] bg-white px-3 dark:divide-[#233229] dark:border-[#25332B] dark:bg-[#121B16]">
+              {items.map((it) => {
+                const isEditingThis = editingItemId === it.id;
+                const linkedFood = getLinkedFoodForItem(it);
+                const parsedEditAmt = parseNum(editItemAmount);
+                const canScaleCustom =
+                  !linkedFood &&
+                  it.g > 0 &&
+                  parsedEditAmt > 0 &&
+                  Math.abs(parsedEditAmt - it.g) > 0.05;
+
+                if (isEditingThis) {
+                  return (
+                    <li key={it.id} className="space-y-2.5 py-3 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[#0B7B54] dark:text-[#34D399]">
+                          Modifier l’élément
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingItemId(null);
+                            setEditItemError('');
+                          }}
+                          aria-label="Annuler la modification"
+                          className="flex h-7 w-7 items-center justify-center rounded-lg text-[#5B6E64] hover:bg-[#EDF3EF] dark:text-[#98ABA0] dark:hover:bg-[#1D2B23] cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      {linkedFood && !linkedFood.b && linkedFood.u && linkedFood.u > 0 && (
+                        <div className="inline-flex rounded-lg border border-[#DCE5DF] bg-[#E9F0EC] p-0.5 dark:border-[#25332B] dark:bg-[#1C2821]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const cur = parseNum(editItemAmount);
+                              let nextVal = editItemAmount;
+                              if (editItemUnitMode !== 'unit' && cur > 0 && linkedFood.u) {
+                                nextVal = String(round1(cur / linkedFood.u));
+                                setEditItemAmount(nextVal);
+                              }
+                              setEditItemUnitMode('unit');
+                              recalculateFromLinkedFood(linkedFood, nextVal, 'unit');
+                            }}
+                            className={`min-h-[26px] rounded-md px-2 text-[11px] font-semibold transition-colors cursor-pointer ${
+                              editItemUnitMode === 'unit'
+                                ? 'bg-white text-[#0B7B54] shadow-xs dark:bg-[#16211B] dark:text-[#34D399]'
+                                : 'text-[#55685E] dark:text-[#98ABA0]'
+                            }`}
+                          >
+                            Unités ({formatDecimalFr(linkedFood.u)} g)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const cur = parseNum(editItemAmount);
+                              let nextVal = editItemAmount;
+                              if (editItemUnitMode === 'unit' && cur > 0 && linkedFood.u) {
+                                nextVal = String(round1(cur * linkedFood.u));
+                                setEditItemAmount(nextVal);
+                              }
+                              setEditItemUnitMode('g');
+                              recalculateFromLinkedFood(linkedFood, nextVal, 'g');
+                            }}
+                            className={`min-h-[26px] rounded-md px-2 text-[11px] font-semibold transition-colors cursor-pointer ${
+                              editItemUnitMode === 'g'
+                                ? 'bg-white text-[#0B7B54] shadow-xs dark:bg-[#16211B] dark:text-[#34D399]'
+                                : 'text-[#55685E] dark:text-[#98ABA0]'
+                            }`}
+                          >
+                            Grammes
+                          </button>
+                        </div>
                       )}
-                    </div>
-                    <span className="mt-0.5 block tabular-nums text-[#5B6E64] dark:text-[#98ABA0]">
-                      {it.g > 0 ? `${formatDecimalFr(it.g)} g · ` : ''}
-                      {it.k} kcal · P {formatDecimalFr(it.p)} · G{' '}
-                      {formatDecimalFr(it.c)} · L {formatDecimalFr(it.f)}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveItem(it.id)}
-                    aria-label={`Retirer ${it.n}`}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#C63B31] hover:bg-[#FEF5F4] dark:text-[#FCA5A5] dark:hover:bg-[#2A1514] cursor-pointer"
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                        <div className="sm:col-span-8">
+                          <label className="mb-0.5 block text-[10px] font-medium text-[#52655B] dark:text-[#98ABA0]">
+                            Nom
+                          </label>
+                          <input
+                            type="text"
+                            value={editItemName}
+                            onChange={(e) => setEditItemName(e.target.value)}
+                            className="min-h-[36px] w-full rounded-lg border border-[#D4DFD8] bg-[#FAFDFB] px-2.5 text-xs font-medium text-[#14231C] focus:border-[#0D9464] focus:outline-none dark:border-[#2C3C32] dark:bg-[#16211B] dark:text-[#EAF2ED]"
+                          />
+                        </div>
+                        <div className="sm:col-span-4">
+                          <label className="mb-0.5 block text-[10px] font-medium text-[#52655B] dark:text-[#98ABA0]">
+                            {linkedFood?.b
+                              ? 'Volume (cL)'
+                              : linkedFood && editItemUnitMode === 'unit'
+                                ? 'Unités'
+                                : 'Poids (g)'}
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={editItemAmount}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setEditItemAmount(val);
+                              if (linkedFood) {
+                                recalculateFromLinkedFood(
+                                  linkedFood,
+                                  val,
+                                  editItemUnitMode
+                                );
+                              }
+                            }}
+                            className="min-h-[36px] w-full rounded-lg border border-[#D4DFD8] bg-[#FAFDFB] px-2.5 text-xs font-semibold tabular-nums text-[#14231C] focus:border-[#0D9464] focus:outline-none dark:border-[#2C3C32] dark:bg-[#16211B] dark:text-[#EAF2ED]"
+                          />
+                        </div>
+                      </div>
+
+                      {canScaleCustom && (
+                        <button
+                          type="button"
+                          onClick={() => handleScaleCustomItemByWeight(it)}
+                          className="inline-flex min-h-[28px] items-center rounded-lg border border-[#CBE4D6] bg-[#ECF8F1] px-2.5 py-1 text-[11px] font-semibold text-[#0B7B54] transition-colors hover:bg-[#DCF3E7] dark:border-[#264D3B] dark:bg-[#153125] dark:text-[#34D399] cursor-pointer"
+                        >
+                          Adapter les macros au nouveau poids (×
+                          {formatDecimalFr(round1(parsedEditAmt / it.g))})
+                        </button>
+                      )}
+
+                      <div
+                        className={`grid gap-1.5 ${
+                          editItemAl || (it.al && it.al > 0)
+                            ? 'grid-cols-5'
+                            : 'grid-cols-4'
+                        }`}
+                      >
+                        <div>
+                          <span className="mb-0.5 block text-[10px] font-semibold text-[#0B7B54] dark:text-[#34D399]">
+                            kcal
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={editItemKcal}
+                            onChange={(e) => setEditItemKcal(e.target.value)}
+                            className="min-h-[34px] w-full rounded-lg border border-[#D4DFD8] bg-[#FAFDFB] px-1.5 text-center text-xs font-bold tabular-nums text-[#14231C] focus:border-[#0D9464] focus:outline-none dark:border-[#2C3C32] dark:bg-[#16211B] dark:text-[#EAF2ED]"
+                          />
+                        </div>
+                        <div>
+                          <span className="mb-0.5 block text-[10px] font-medium text-[#DC2626] dark:text-[#F87171]">
+                            Prot.
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={editItemProt}
+                            onChange={(e) => setEditItemProt(e.target.value)}
+                            className="min-h-[34px] w-full rounded-lg border border-[#D4DFD8] bg-[#FAFDFB] px-1.5 text-center text-xs tabular-nums text-[#14231C] focus:border-[#0D9464] focus:outline-none dark:border-[#2C3C32] dark:bg-[#16211B] dark:text-[#EAF2ED]"
+                          />
+                        </div>
+                        <div>
+                          <span className="mb-0.5 block text-[10px] font-medium text-[#2563EB] dark:text-[#60A5FA]">
+                            Gluc.
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={editItemCarb}
+                            onChange={(e) => setEditItemCarb(e.target.value)}
+                            className="min-h-[34px] w-full rounded-lg border border-[#D4DFD8] bg-[#FAFDFB] px-1.5 text-center text-xs tabular-nums text-[#14231C] focus:border-[#0D9464] focus:outline-none dark:border-[#2C3C32] dark:bg-[#16211B] dark:text-[#EAF2ED]"
+                          />
+                        </div>
+                        <div>
+                          <span className="mb-0.5 block text-[10px] font-medium text-[#CA8A04] dark:text-[#EAB308]">
+                            Lip.
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={editItemFat}
+                            onChange={(e) => setEditItemFat(e.target.value)}
+                            className="min-h-[34px] w-full rounded-lg border border-[#D4DFD8] bg-[#FAFDFB] px-1.5 text-center text-xs tabular-nums text-[#14231C] focus:border-[#0D9464] focus:outline-none dark:border-[#2C3C32] dark:bg-[#16211B] dark:text-[#EAF2ED]"
+                          />
+                        </div>
+                        {(editItemAl || (it.al && it.al > 0)) && (
+                          <div>
+                            <span className="mb-0.5 block text-[10px] font-medium text-[#7C3AED] dark:text-[#A78BFA]">
+                              Alc.
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              value={editItemAl}
+                              onChange={(e) => setEditItemAl(e.target.value)}
+                              className="min-h-[34px] w-full rounded-lg border border-[#D4DFD8] bg-[#FAFDFB] px-1.5 text-center text-xs tabular-nums text-[#14231C] focus:border-[#0D9464] focus:outline-none dark:border-[#2C3C32] dark:bg-[#16211B] dark:text-[#EAF2ED]"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {editItemError && (
+                        <p role="alert" className="text-[11px] font-medium text-[#C63B31] dark:text-[#FCA5A5]">
+                          {editItemError}
+                        </p>
+                      )}
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmEditItem(it)}
+                          className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-lg bg-[#0D9464] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#0A7A52] dark:bg-[#10B981] dark:text-[#072216] cursor-pointer"
+                        >
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          Appliquer
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingItemId(null);
+                            setEditItemError('');
+                          }}
+                          className="inline-flex min-h-[36px] items-center justify-center rounded-lg border border-[#DCE5DF] px-3 text-xs font-semibold text-[#52655B] hover:bg-[#EDF3EF] dark:border-[#2C3C32] dark:text-[#98ABA0] dark:hover:bg-[#1D2B23] cursor-pointer"
+                        >
+                          Annuler
+                        </button>
+                      </div>
+                    </li>
+                  );
+                }
+
+                return (
+                  <li
+                    key={it.id}
+                    className="flex items-center justify-between gap-2 py-2.5 text-xs"
                   >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate font-semibold text-[#14231C] dark:text-[#EAF2ED]">
+                          {it.n}
+                        </span>
+                        {it.kind === 'custom' && (
+                          <span className="shrink-0 rounded bg-[#ECF8F1] px-1.5 py-0.5 text-[10px] font-semibold text-[#0B7B54] dark:bg-[#18382A] dark:text-[#34D399]">
+                            Libre
+                          </span>
+                        )}
+                      </div>
+                      <span className="mt-0.5 block tabular-nums text-[#5B6E64] dark:text-[#98ABA0]">
+                        {it.g > 0 ? `${formatDecimalFr(it.g)} g · ` : ''}
+                        {it.k} kcal · P {formatDecimalFr(it.p)} · G{' '}
+                        {formatDecimalFr(it.c)} · L {formatDecimalFr(it.f)}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditItem(it)}
+                        aria-label={`Modifier ${it.n}`}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#0D9464] hover:bg-[#ECF8F1] dark:text-[#34D399] dark:hover:bg-[#18382A] cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(it.id)}
+                        aria-label={`Retirer ${it.n}`}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#C63B31] hover:bg-[#FEF5F4] dark:text-[#FCA5A5] dark:hover:bg-[#2A1514] cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
 

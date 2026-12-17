@@ -232,6 +232,44 @@ export default function App() {
     }));
   };
 
+  const handleSaveFoodFromAi = (
+    foodData: Omit<Food, 'id'>
+  ): 'added' | 'updated' => {
+    const cleanName = capitalizeFoodName(foodData.n);
+    if (!cleanName) return 'added';
+    const normKey = normText(cleanName);
+    const existing = state.foods.find((f) => normText(f.n) === normKey);
+    const normalizedFood: Omit<Food, 'id'> = {
+      n: cleanName,
+      k: Math.round(foodData.k),
+      p: round1(foodData.p),
+      c: round1(foodData.c),
+      f: round1(foodData.f),
+      ...(foodData.a && foodData.a > 0 ? { a: round1(foodData.a) } : {}),
+      ...(foodData.u && foodData.u > 0 ? { u: round1(foodData.u) } : {}),
+      ...(foodData.b ? { b: foodData.b } : {}),
+    };
+
+    if (existing) {
+      const updatedFood: Food = { id: existing.id, ...normalizedFood };
+      updateState((prev) => ({
+        ...prev,
+        foods: prev.foods.map((f) => (f.id === existing.id ? updatedFood : f)),
+      }));
+      return 'updated';
+    }
+
+    const newFood: Food = {
+      id: `f${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      ...normalizedFood,
+    };
+    updateState((prev) => ({
+      ...prev,
+      foods: [...prev.foods, newFood],
+    }));
+    return 'added';
+  };
+
   const handleSaveTempMeal = (
     dishData: Omit<TempMeal, 'id' | 'createdAt'>,
     existingId?: string
@@ -614,6 +652,7 @@ export default function App() {
             onAddEntry={handleAddEntry}
             onAddTempMealPortion={handleAddTempMealPortion}
             onAddEstimatedEntries={handleAddEstimatedEntries}
+            onSaveFoodToList={handleSaveFoodFromAi}
             onOpenEntry={(entry) => setEditingEntry(entry)}
           />
         )}

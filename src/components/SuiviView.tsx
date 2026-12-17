@@ -42,11 +42,11 @@ export function SuiviView({
   }, [log]);
 
   const averages = useMemo(() => {
-    const last7 = days14.slice(7);
-    const active = last7.filter((d) => d.totals.n > 0);
+    const last7Past = days14.slice(6, 13);
+    const active = last7Past.filter((d) => d.totals.n > 0);
     const n = active.length;
     let al = 0;
-    for (const d of last7) al += d.totals.al;
+    for (const d of last7Past) al += d.totals.al;
     if (!n) return { n: 0, k: 0, p: 0, c: 0, f: 0, al };
     const sum = active.reduce(
       (acc, d) => ({
@@ -143,17 +143,18 @@ export function SuiviView({
           <h2 className="text-base font-bold text-[#14231C] dark:text-[#EAF2ED]">
             Moyennes sur 7 jours
           </h2>
-          {averages.n > 0 && (
-            <span className="text-xs font-medium text-[#5B6E64] dark:text-[#98ABA0]">
-              Sur {averages.n} jour{averages.n > 1 ? 's' : ''} renseigné
-              {averages.n > 1 ? 's' : ''}
-            </span>
-          )}
+          <span className="text-xs font-medium text-[#5B6E64] dark:text-[#98ABA0]">
+            {averages.n > 0
+              ? `7 j passés (hors aujourd’hui) · ${averages.n} j renseigné${
+                  averages.n > 1 ? 's' : ''
+                }`
+              : '7 j passés (hors aujourd’hui)'}
+          </span>
         </div>
 
         {averages.n === 0 ? (
           <p className="mt-3 text-sm text-[#5B6E64] dark:text-[#98ABA0]">
-            Aucune donnée enregistrée sur les 7 derniers jours.
+            Aucune donnée enregistrée sur les 7 derniers jours passés.
           </p>
         ) : (
           <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">

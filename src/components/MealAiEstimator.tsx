@@ -1,5 +1,6 @@
 import { type ClipboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookmarkPlus,
   Brain,
   Check,
   ChevronDown,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useModalBackHandler } from '../hooks/useModalBackHandler';
+import type { Food } from '../types/nutrition';
 import {
   buildMealEstimationPrompt,
   getAiProviderMeta,
@@ -22,7 +24,12 @@ import {
   parseAiMealResponse,
   type AiProviderId,
 } from '../utils/mealPromptParser';
-import { formatDecimalFr, parseNum, round1 } from '../utils/nutrition';
+import {
+  capitalizeFoodName,
+  formatDecimalFr,
+  parseNum,
+  round1,
+} from '../utils/nutrition';
 
 export interface EstimatedMealDraftInput {
   n: string;
@@ -48,6 +55,7 @@ interface EditableItem {
 interface MealAiEstimatorProps {
   mealLabel: string;
   onConfirmAdd: (items: EstimatedMealDraftInput[]) => void;
+  onSaveFoodToList?: (food: Omit<Food, 'id'>) => 'added' | 'updated';
 }
 
 function toEditable(
@@ -108,6 +116,7 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 export function MealAiEstimator({
   mealLabel,
   onConfirmAdd,
+  onSaveFoodToList,
 }: MealAiEstimatorProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -122,6 +131,10 @@ export function MealAiEstimator({
   const [showReasoning, setShowReasoning] = useState(true);
   const [draftItems, setDraftItems] = useState<EditableItem[] | null>(null);
   const [showAlcoholCol, setShowAlcoholCol] = useState(false);
+  const [savedItemKeys, setSavedItemKeys] = useState<Record<string, 'added' | 'updated'>>({});
+  const [saveMealOpen, setSaveMealOpen] = useState(false);
+  const [saveMealName, setSaveMealName] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pasteRef = useRef<HTMLTextAreaElement>(null);
@@ -241,6 +254,9 @@ export function MealAiEstimator({
     setReasoning(parsed.reasoning);
     setShowReasoning(Boolean(parsed.reasoning));
     setShowAlcoholCol(parsed.items.some((item) => item.al > 0));
+    setSavedItemKeys({});
+    setSaveMealOpen(false);
+    setSaveNotice('');
   };
 
   const handlePasteFromClipboard = async () => {
@@ -354,6 +370,10 @@ export function MealAiEstimator({
     setPastedResponse('');
     setQuery('');
     setLaunchNotice('');
+    setSavedItemKeys({});
+    setSaveMealOpen(false);
+    setSaveMealName('');
+    setSaveNotice('');
     setErrorMsg('');
     setOpen(false);
   };
@@ -363,8 +383,113 @@ export function MealAiEstimator({
     setReasoning('');
     setPastedResponse('');
     setLaunchNotice('');
+    setSavedItemKeys({});
+    setSaveMealOpen(false);
+    setSaveMealName('');
+    setSaveNotice('');
     setErrorMsg('');
     setOpen(false);
+  };
+
+  const buildFoodPer100g = (
+    name: string,
+    g: number,
+    k: number,
+    p: number,
+    c: number,
+    f: number,
+    al: number
+  ): Omit<Food, 'id'> => {
+    const hasWeight = g > 0;
+    const ratio = hasWeight ? 100 / g : 1;
+    return {
+      n: capitalizeFoodName(name) || name.trim(),
+      k: Math.round(k * ratio),
+      p: round1(p * ratio),
+      c: round1(c * ratio),
+      f: round1(f * ratio),
+      ...(al > 0 ? { a: round1(al * ratio) } : {}),
+      ...(hasWeight ? { u: round1(g) } : {}),
+    };
+  };
+
+  const handleSaveSingleItemToFoods = (item: EditableItem) => {
+    if (!onSaveFoodToList) return;
+    const name = item.name.trim();
+    const k = parseFieldZero(item.k);
+    const p = parseFieldZero(item.p);
+    const c = parseFieldZero(item.c);
+    const f = parseFieldZero(item.f);
+    const al = parseFieldZero(item.al);
+    const g = parseFieldZero(item.g);
+    if (!name || (k === 0 && p === 0 && c === 0 && f === 0 && al === 0)) {
+      setErrorMsg('Renseigne un nom et des valeurs > 0 pour enregistrer cet aliment.');
+      return;
+    }
+    setErrorMsg('');
+    const foodData = buildFoodPer100g(name, g, k, p, c, f, al);
+    const status = onSaveFoodToList(foodData);
+    setSavedItemKeys((prev) => ({ ...prev, [item.key]: status }));
+    setSaveNotice(
+      status === 'updated'
+        ? `« ${foodData.n} » mis à jour dans Aliments${foodData.u ? ` (1 portion = ${formatDecimalFr(foodData.u)} g)` : ''}.`
+        : `« ${foodData.n} » ajouté à la liste des aliments${foodData.u ? ` (1 portion = ${formatDecimalFr(foodData.u)} g)` : ''}.`
+    );
+  };
+
+  const handleOpenSaveWholeMeal = () => {
+    if (!draftItems || draftItems.length === 0) return;
+    const defaultName =
+      trimmedQuery.length >= 2 && trimmedQuery.length <= 55
+        ? capitalizeFoodName(trimmedQuery)
+        : draftItems
+            .map((it) => it.name.trim())
+            .filter(Boolean)
+            .slice(0, 3)
+            .join(' + ');
+    setSaveMealName(defaultName);
+    setSaveMealOpen((prev) => !prev);
+  };
+
+  const handleSaveWholeMealToFoods = () => {
+    if (!onSaveFoodToList || !draftItems || draftItems.length === 0) return;
+    const cleanName = capitalizeFoodName(saveMealName);
+    if (!cleanName) {
+      setErrorMsg('Donne un nom au repas pour l’enregistrer dans Aliments.');
+      return;
+    }
+    const sums = draftItems.reduce(
+      (acc, item) => ({
+        g: acc.g + parseFieldZero(item.g),
+        k: acc.k + parseFieldZero(item.k),
+        p: acc.p + parseFieldZero(item.p),
+        c: acc.c + parseFieldZero(item.c),
+        f: acc.f + parseFieldZero(item.f),
+        al: acc.al + parseFieldZero(item.al),
+      }),
+      { g: 0, k: 0, p: 0, c: 0, f: 0, al: 0 }
+    );
+    if (sums.k === 0 && sums.p === 0 && sums.c === 0 && sums.f === 0 && sums.al === 0) {
+      setErrorMsg('Le repas doit contenir des calories ou macros > 0.');
+      return;
+    }
+    setErrorMsg('');
+    const foodData = buildFoodPer100g(
+      cleanName,
+      sums.g,
+      sums.k,
+      sums.p,
+      sums.c,
+      sums.f,
+      sums.al
+    );
+    const status = onSaveFoodToList(foodData);
+    setSaveMealOpen(false);
+    setSaveNotice(
+      status === 'updated'
+        ? `Repas « ${foodData.n} » mis à jour dans Aliments${foodData.u ? ` (1 portion = ${formatDecimalFr(foodData.u)} g)` : ''}.`
+        : `Repas « ${foodData.n} » ajouté à la liste des aliments${foodData.u ? ` (1 portion = ${formatDecimalFr(foodData.u)} g)` : ''}.`
+    );
   };
 
   return (
@@ -636,7 +761,7 @@ export function MealAiEstimator({
                         key={item.key}
                         className="rounded-lg border border-[#DCE6DF] bg-white p-2.5 dark:border-[#25362C] dark:bg-[#16211B]"
                       >
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
                           <input
                             type="text"
                             value={item.name}
@@ -646,6 +771,25 @@ export function MealAiEstimator({
                             aria-label="Nom de l’aliment"
                             className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-[#D4DFD8] bg-[#FAFDFB] px-2.5 py-1 text-xs font-semibold text-[#14231C] focus:border-[#0D9464] focus:bg-white focus:outline-none dark:border-[#2C3C32] dark:bg-[#111A15] dark:text-[#EAF2ED] dark:focus:border-[#34D399]"
                           />
+                          {onSaveFoodToList && (
+                            <button
+                              type="button"
+                              onClick={() => handleSaveSingleItemToFoods(item)}
+                              title="Enregistrer cet élément dans Aliments"
+                              aria-label={`Enregistrer ${item.name} dans la liste des aliments`}
+                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                                savedItemKeys[item.key]
+                                  ? 'bg-[#ECF8F1] text-[#0B7B54] dark:bg-[#18382A] dark:text-[#34D399]'
+                                  : 'text-[#5B6E64] hover:bg-[#ECF8F1] hover:text-[#0B7B54] dark:text-[#98ABA0] dark:hover:bg-[#18382A] dark:hover:text-[#34D399]'
+                              }`}
+                            >
+                              {savedItemKeys[item.key] ? (
+                                <Check className="h-4 w-4" aria-hidden="true" />
+                              ) : (
+                                <BookmarkPlus className="h-4 w-4" aria-hidden="true" />
+                              )}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => removeItem(item.key)}
@@ -794,6 +938,60 @@ export function MealAiEstimator({
                         : ''}
                     </p>
                   </div>
+
+                  {onSaveFoodToList && (
+                    <div className="mt-2.5 border-t border-[#DCE6DF] pt-2.5 dark:border-[#233229]">
+                      <button
+                        type="button"
+                        onClick={handleOpenSaveWholeMeal}
+                        className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#CBE4D6] bg-white px-3 py-1.5 text-xs font-semibold text-[#0B7B54] transition-colors hover:bg-[#ECF8F1] dark:border-[#264D3B] dark:bg-[#16211B] dark:text-[#34D399] dark:hover:bg-[#18382A] cursor-pointer"
+                      >
+                        <BookmarkPlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>
+                          {draftItems.length > 1
+                            ? 'Enregistrer tout le repas dans Aliments'
+                            : 'Enregistrer cet aliment dans Aliments'}
+                        </span>
+                      </button>
+
+                      {saveMealOpen && (
+                        <div className="mt-2 space-y-2 rounded-lg border border-[#DCE6DF] bg-white p-2.5 dark:border-[#25362C] dark:bg-[#16211B]">
+                          <label
+                            htmlFor="save-whole-meal-name"
+                            className="block text-[11px] font-medium text-[#52655B] dark:text-[#98ABA0]"
+                          >
+                            Nom dans la liste des aliments (ramené pour 100 g + 1 portion)
+                          </label>
+                          <div className="flex gap-1.5">
+                            <input
+                              id="save-whole-meal-name"
+                              type="text"
+                              value={saveMealName}
+                              onChange={(e) => setSaveMealName(e.target.value)}
+                              placeholder="Ex : Menu Burger King"
+                              className="min-h-[38px] min-w-0 flex-1 rounded-lg border border-[#D4DFD8] bg-[#FAFDFB] px-2.5 text-xs font-medium text-[#14231C] focus:border-[#0D9464] focus:outline-none dark:border-[#2C3C32] dark:bg-[#111A15] dark:text-[#EAF2ED]"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleSaveWholeMealToFoods}
+                              className="inline-flex min-h-[38px] shrink-0 items-center justify-center rounded-lg bg-[#0D9464] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#0A7A52] dark:bg-[#10B981] dark:text-[#072216] cursor-pointer"
+                            >
+                              Sauver
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {saveNotice && (
+                        <p
+                          role="status"
+                          className="mt-2 text-[11px] font-semibold text-[#0B7B54] dark:text-[#34D399]"
+                        >
+                          {saveNotice}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

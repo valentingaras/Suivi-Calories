@@ -64,6 +64,7 @@ interface TodayViewProps {
   ) => void;
   onAddTempMealPortion: (dish: TempMeal, percent: number, meal: MealId) => void;
   onAddEstimatedEntries: (items: EstimatedMealDraftInput[], meal: MealId) => void;
+  onSaveFoodToList: (food: Omit<Food, 'id'>) => 'added' | 'updated';
   onOpenEntry: (entry: LogEntry) => void;
 }
 
@@ -130,6 +131,7 @@ export function TodayView({
   onAddEntry,
   onAddTempMealPortion,
   onAddEstimatedEntries,
+  onSaveFoodToList,
   onOpenEntry,
 }: TodayViewProps) {
   const [gramsInput, setGramsInput] = useState('');
@@ -862,6 +864,7 @@ export function TodayView({
             <MealAiEstimator
               mealLabel={effectiveMealMeta.name}
               onConfirmAdd={(items) => onAddEstimatedEntries(items, effectiveMeal)}
+              onSaveFoodToList={onSaveFoodToList}
             />
           </section>
 
